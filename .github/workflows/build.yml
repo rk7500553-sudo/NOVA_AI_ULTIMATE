@@ -52,13 +52,27 @@ jobs:
 
       - name: Build debug APK
         working-directory: extracted/nova
-        run: gradle assembleDebug --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleDebug --console=plain 2>&1 | tee build.log
+
+      # Shows only the real errors on the run summary page (scroll to the bottom of the run page).
+      - name: Show errors summary
+        if: failure()
+        working-directory: extracted/nova
+        run: |
+          {
+            echo "### Build errors"
+            echo '```'
+            grep -E "^e: |^w: .*error|What went wrong|> |error:|FAILED|Could not|Unresolved|Execution failed" build.log | grep -v "^\s*at " | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Unit tests are informational: a failing test will not stop the APK upload.
       - name: Run unit tests
         working-directory: extracted/nova
         continue-on-error: true
-        run: gradle testDebugUnitTest --stacktrace
+        run: gradle testDebugUnitTest --console=plain
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
