@@ -1,0 +1,78 @@
+name: Build NOVA AI Debug APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "NOVA_AI_ULTIMATE_PROJECT.zip"
+      - ".github/workflows/build.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check that the ZIP exists in the repository root
+        run: |
+          if [ ! -f NOVA_AI_ULTIMATE_PROJECT.zip ]; then
+            echo "ERROR: NOVA_AI_ULTIMATE_PROJECT.zip was not found in the repository root."
+            ls -la
+            exit 1
+          fi
+
+      - name: Extract ZIP
+        run: |
+          mkdir -p extracted
+          unzip -q NOVA_AI_ULTIMATE_PROJECT.zip -d extracted
+          # The ZIP contains a top-level folder named "nova"
+          # (nova/settings.gradle.kts, nova/app/build.gradle.kts, ...)
+          test -f extracted/nova/settings.gradle.kts
+          test -f extracted/nova/app/build.gradle.kts
+          find extracted -maxdepth 3 -not -path '*/src/*' | sort
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The project has no gradlew / gradle-wrapper, so Gradle is installed here.
+      # AGP 8.5.2 needs Gradle 8.7 or newer.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build debug APK
+        working-directory: extracted/nova
+        run: gradle assembleDebug --stacktrace
+
+      # Unit tests are informational: a failing test will not stop the APK upload.
+      - name: Run unit tests
+        working-directory: extracted/nova
+        continue-on-error: true
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-AI-debug-apk
+          path: extracted/nova/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload build reports (useful if something fails)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: |
+            extracted/nova/app/build/reports/
+          if-no-files-found: ignore
+          
